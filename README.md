@@ -68,6 +68,7 @@ Re-running `Build Windows` for a core version that has already been built is saf
 - If the Release tag does not exist yet, the workflow creates it.
 - If `Leadaxe/sing-box-lx` has a newer `v*-lx*` tag, the new core version gets a new Release tag and assets; older Releases remain unchanged.
 - If `publish_release` is unchecked, the run only updates/creates the Actions artifact and does not touch any Release.
+- Release creation and asset upload are separate steps: the release is created first, then the two assets are uploaded with `--clobber`, so an interrupted upload can be repaired by re-running. Transient GitHub API 5xx failures are retried up to 3 times, and stale draft releases left by an interrupted publish for the same tag are deleted before retrying.
 - Every workflow run still creates its own Actions artifact entry (14-day retention), even when the Release is updated in place.
 
 ## Local build
