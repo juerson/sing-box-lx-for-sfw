@@ -3,7 +3,7 @@ param(
     [string] $CoreDir,
     [string] $CoreTag = '',
     [string] $RepoUrl = 'https://github.com/Leadaxe/sing-box-lx.git',
-    [string] $MinCoreVersion = '1.15.0-beta.8'
+    [string] $MinCoreVersion = '1.15.0-lx.1-rc.16'
 )
 
 $ErrorActionPreference = 'Stop'

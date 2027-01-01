@@ -26,7 +26,7 @@ The built GUI/Service version is taken from the lx core tag (for example `1.15.0
 GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build.yml)
 
 - Runner: `windows-latest` (Windows is required for the WinUI/WindowsAppSDK NativeAOT GUI and NSIS installer).
-- Core version: by default the workflow resolves the latest `v*-lx*` tag from `Leadaxe/sing-box-lx` and checks out that exact tag. A specific tag can be supplied with the `core_tag` workflow input; this input selects the core source, not the Release tag. Selected tags must exist, match `v*-lx*`, and be at least the GUI minimum core version (`1.15.0-beta.8`, the current upstream GUI baseline). Using a tag instead of a moving branch keeps the core source and displayed version reproducible.
+- Core version: by default the workflow resolves the latest `v*-lx*` tag from `Leadaxe/sing-box-lx` and checks out that exact tag. A specific tag can be supplied with the `core_tag` workflow input; this input selects the core source, not the Release tag. Selected tags must exist, match `v*-lx*`, and be at least the GUI minimum core version (`1.15.0-lx.1-rc.16`, the first lx tag with the `VPNAuthURL` VPN API required by the current GUI). Using a tag instead of a moving branch keeps the core source and displayed version reproducible.
 - Version number: read from the checked-out core with `go run ./cmd/internal/read_tag`; the same version is passed to libbox (`constant.Version`) and to the GUI/Service (`Directory.Build.props` and `-p:Version`).
 - Release: manual runs publish a GitHub Release by default (`publish_release` is checked). The Release tag is `v<core version>` (for example `v1.15.0-lx.1-rc.18`), the title includes the core version, and the notes list the exact lx core tag, core version, upstream GUI baseline, GUI commit, core/GUI source links and license. Uncheck `publish_release` to only upload workflow artifacts.
 - Runner cleanup: GitHub-hosted runners are temporary; source checkouts and build files are discarded when the job finishes. Only uploaded artifacts and GitHub Release assets are kept.
@@ -51,7 +51,7 @@ Each Release body includes the lx core tag and version, the exact core source li
 Core tag validation is handled by [`.github/scripts/resolve-core.ps1`](.github/scripts/resolve-core.ps1):
 
 - The selected `core_tag` must exist in `Leadaxe/sing-box-lx` and match `v*-lx*`; branches, missing tags and non-lx tags are rejected before building.
-- The core version must be at least the GUI minimum core version. The current minimum is `1.15.0-beta.8` (matching the upstream GUI baseline), so older lx tags such as `v1.14.12-lx.65` are rejected. When rebasing the GUI onto a newer upstream version, update `MinCoreVersion` in `resolve-core.ps1` and this section.
+- The core version must be at least the GUI minimum core version. The current minimum is `1.15.0-lx.1-rc.16`; `v1.15.0-lx.1-rc.15` and older are rejected because the current GUI uses the `VPNAuthURL` API introduced in rc.16. When rebasing the GUI onto a newer upstream version, update `MinCoreVersion` in `resolve-core.ps1` and this section.
 - The tag version and the version read by `go run ./cmd/internal/read_tag` must match; otherwise the build stops before compiling.
 
 Release ordering rules:

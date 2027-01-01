@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       core_tag:
-        description: '可选核心 tag：留空自动使用最新 v*-lx* tag；填写时必须与上游 v*-lx* tag 一致且不低于 GUI 基线 1.15.0-beta.8；这不是 Release 标签'
+        description: '可选核心 tag：留空自动使用最新 v*-lx* tag；填写时必须与上游 v*-lx* tag 一致且不低于最低兼容版本 1.15.0-lx.1-rc.16；这不是 Release 标签'
         required: false
         default: ''
       publish_release:
