@@ -17,21 +17,24 @@ When distributing binaries built from this repository, the corresponding source 
 GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build.yml)
 
 - Runner: `windows-latest` (Windows is required for the WinUI/WindowsAppSDK NativeAOT GUI and NSIS installer).
-- Core version: by default the workflow resolves the latest `v*-lx*` tag from `Leadaxe/sing-box-lx` and checks out that exact tag. A specific tag can be supplied with the `core_tag` workflow input. Using a tag instead of a moving branch keeps the core source and displayed version reproducible.
+- Core version: by default the workflow resolves the latest `v*-lx*` tag from `Leadaxe/sing-box-lx` and checks out that exact tag. A specific tag can be supplied with the `core_tag` workflow input; this input selects the core source, not the Release tag. Using a tag instead of a moving branch keeps the core source and displayed version reproducible.
 - Version number: read from the checked-out core with `go run ./cmd/internal/read_tag`; the same version is passed to libbox (`constant.Version`) and to the GUI/Service (`Directory.Build.props` and `-p:Version`).
+- Release: manual runs publish a GitHub Release by default (`publish_release` is checked). The Release tag is `v<core version>` (for example `v1.15.0-lx.1-rc.18`), the title includes the core version, and the notes list the exact lx core tag, core version, core/GUI source links and license. Uncheck `publish_release` to only upload workflow artifacts.
 - Runner cleanup: GitHub-hosted runners are temporary; source checkouts and build files are discarded when the job finishes. Only uploaded artifacts and GitHub Release assets are kept.
 
 ### Triggering a build
 
 1. **Manual build**: Actions → `Build Windows` → Run workflow.
-   - `core_tag`: optional, e.g. `v1.15.0-lx.1-rc.18`; leave empty for the latest `v*-lx*` tag.
-   - `publish_release`: check to create/update a GitHub Release; otherwise the files are only uploaded as workflow artifacts (14 days retention).
+   - `core_tag`: optional core tag, e.g. `v1.15.0-lx.1-rc.18`; leave empty to automatically use the latest `v*-lx*` tag. This is not the Release tag.
+   - `publish_release`: checked by default to create/update a GitHub Release; uncheck to only upload workflow artifacts (14 days retention).
 2. **Tag release**: push a tag matching `v*` in this repository. The workflow builds the latest lx core tag and publishes a GitHub Release for the pushed tag.
 
 Release assets:
 
 - `sing-box-lx-<version>-x64-setup.exe` — NSIS installer (installs the Windows service, shortcuts and uninstaller; requires administrator rights).
 - `sing-box-lx-<version>-x64-portable.zip` — portable `SFW-win-x64` folder (self-contained; service installation still requires administrator rights).
+
+Each Release body includes the lx core tag and version, the exact core source link (`https://github.com/Leadaxe/sing-box-lx/tree/<core-tag>`), the GUI source link, asset descriptions and the GPLv3 notice.
 
 ## Local build
 

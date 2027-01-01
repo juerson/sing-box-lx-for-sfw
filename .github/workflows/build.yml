@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       core_tag:
-        description: 'sing-box-lx tag (empty = latest v*-lx* tag)'
+        description: '核心 tag（留空自动使用最新 v*-lx* tag；这是编译用的 sing-box-lx 核心 tag，不是 Release 标签）'
         required: false
         default: ''
       publish_release:
-        description: 'Create or update a GitHub Release'
+        description: '创建/更新 GitHub Release（默认开启；取消勾选则只上传 Actions artifact）'
         type: boolean
-        default: false
+        default: true
   push:
     tags:
       - 'v*'
@@ -23,32 +23,44 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout GUI
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
           cache: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
 
       - name: Setup Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: '0.17.1'
-          use-cache: false
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $zigVersion = '0.17.1'
+          $zigRoot = Join-Path $env:RUNNER_TEMP "zig-$zigVersion"
+          $zip = Join-Path $env:RUNNER_TEMP "zig-$zigVersion.zip"
+          Invoke-WebRequest -Uri "https://ziglang.org/download/$zigVersion/zig-x86_64-windows-$zigVersion.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $zigRoot -Force
+          $zigExe = Get-ChildItem -LiteralPath $zigRoot -Recurse -Filter zig.exe | Select-Object -First 1
+          if (-not $zigExe) { throw 'zig.exe not found after extraction' }
+          Add-Content -Path $env:GITHUB_PATH -Value $zigExe.DirectoryName
+          & $zigExe.FullName version
 
       - name: Resolve and checkout sing-box-lx core
         id: core
         shell: pwsh
+        env:
+          CORE_TAG_INPUT: ${{ inputs.core_tag }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $repoUrl = 'https://github.com/Leadaxe/sing-box-lx.git'
-          $requested = '${{ inputs.core_tag }}'.Trim()
+          $requested = if ($env:CORE_TAG_INPUT) { $env:CORE_TAG_INPUT.Trim() } else { '' }
           if ($requested) {
               $coreRef = $requested
           } else {
@@ -64,27 +76,31 @@ jobs:
           & git -C $coreDir submodule update --init --force submodules/wireguard-go submodules/sing-tun submodules/utls submodules/sing-wireguard submodules/sing-tailscale
           if ($LASTEXITCODE -ne 0) { throw 'git submodule update failed' }
           $version = (& go -C $coreDir run ./cmd/internal/read_tag | Select-Object -First 1).Trim()
-          if (-not $version -or $version -eq 'unknown') { throw 'Unable to determine core version' }
+          if ($LASTEXITCODE -ne 0 -or -not $version -or $version -eq 'unknown') { throw 'Unable to determine core version' }
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "core_ref=$coreRef`n")
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version`n")
           Write-Host "Core version: $version"
 
       - name: Build libbox and GUI
         shell: pwsh
+        env:
+          CORE_VERSION: ${{ steps.core.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           $env:CC = 'zig cc -target x86_64-windows-gnu'
           $coreDir = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'sing-box-lx'
-          & .\build-ci.ps1 -CoreDir $coreDir -Version '${{ steps.core.outputs.version }}' -Architecture x64
+          & .\build-ci.ps1 -CoreDir $coreDir -Version $env:CORE_VERSION -Architecture x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build NSIS installer and portable zip
         shell: pwsh
+        env:
+          CORE_VERSION: ${{ steps.core.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          $version = '${{ steps.core.outputs.version }}'
+          $version = $env:CORE_VERSION
           dotnet build Installer/Support/InstallerSupport.csproj -c Release -o build/installer
           if ($LASTEXITCODE -ne 0) {
               choco install netfx-4.8-devpack -y --no-progress
@@ -119,7 +135,7 @@ jobs:
           Get-ChildItem build -Filter 'sing-box-lx-*' | Select-Object Name, Length
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sing-box-lx-${{ steps.core.outputs.version }}-x64
           path: |
@@ -135,32 +151,50 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.core.outputs.version }}
           CORE_REF: ${{ steps.core.outputs.core_ref }}
+          REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
+          $version = $env:VERSION
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
               $tag = $env:GITHUB_REF_NAME
+          } elseif ($version.StartsWith('v')) {
+              $tag = $version
           } else {
-              $tag = "v$env:VERSION"
+              $tag = "v$version"
           }
           $files = @(
-              "build/sing-box-lx-$env:VERSION-x64-setup.exe",
-              "build/sing-box-lx-$env:VERSION-x64-portable.zip"
+              "build/sing-box-lx-$version-x64-setup.exe",
+              "build/sing-box-lx-$version-x64-portable.zip"
           )
-          $notes = @"
-          Modified sing-box Windows GUI with lx core features.
-
-          - lx core tag: $env:CORE_REF
-          - core version: $env:VERSION
-          - core source: https://github.com/Leadaxe/sing-box-lx/tree/$env:CORE_REF
-          - GUI source: https://github.com/${{ github.repository }}
-          - License: GNU General Public License v3.0 (see LICENSE and COPYING)
-          "@
+          $notes = @(
+              "# sing-box-lx $version for Windows"
+              ""
+              "Modified sing-box Windows GUI with lx core features."
+              ""
+              "## 核心版本 / Core"
+              "- lx core tag: $env:CORE_REF"
+              "- core version: $version"
+              "- core source: https://github.com/Leadaxe/sing-box-lx/tree/$env:CORE_REF"
+              "- GUI source: https://github.com/$env:REPO"
+              ""
+              "## 下载 / Assets"
+              "- sing-box-lx-$version-x64-setup.exe (Windows x64 NSIS installer; administrator rights required)"
+              "- sing-box-lx-$version-x64-portable.zip (portable SFW-win-x64 folder; administrator rights required for service installation)"
+              ""
+              "## License"
+              "GNU General Public License v3.0. See LICENSE and COPYING in the GUI repository."
+          ) -join [Environment]::NewLine
+          $notesPath = 'build/release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
+          $title = "sing-box-lx $version (Windows x64)"
           & gh release view $tag --json tagName 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
               & gh release upload $tag @files --clobber
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & gh release edit $tag --title $title --notes-file $notesPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
-              & gh release create $tag @files --title "sing-box-lx $env:VERSION" --notes $notes
+              & gh release create $tag @files --title $title --notes-file $notesPath
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
