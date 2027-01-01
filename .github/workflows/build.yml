@@ -152,6 +152,7 @@ jobs:
           VERSION: ${{ steps.core.outputs.version }}
           CORE_REF: ${{ steps.core.outputs.core_ref }}
           REPO: ${{ github.repository }}
+          GUI_UPSTREAM_BASE: 'SagerNet/sing-box-for-windows@bae63cbe335095fefdf79a4da96aa3389f5b09d4 (2026-12-31, 1.15.0-beta.8)'
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
@@ -176,7 +177,11 @@ jobs:
               "- lx core tag: $env:CORE_REF"
               "- core version: $version"
               "- core source: https://github.com/Leadaxe/sing-box-lx/tree/$env:CORE_REF"
+              ""
+              "## GUI"
               "- GUI source: https://github.com/$env:REPO"
+              "- GUI commit: https://github.com/$env:REPO/commit/$env:GITHUB_SHA"
+              "- upstream GUI base: $env:GUI_UPSTREAM_BASE"
               ""
               "## 下载 / Assets"
               "- sing-box-lx-$version-x64-setup.exe (Windows x64 NSIS installer; administrator rights required)"

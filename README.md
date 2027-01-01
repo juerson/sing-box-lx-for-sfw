@@ -12,6 +12,15 @@ This is an unofficial modified build and is not affiliated with or endorsed by S
 
 When distributing binaries built from this repository, the corresponding source for the GUI (this repository) and the lx core (the exact `sing-box-lx` tag shown in the release notes) is available at the links above. The build workflow adds these source links and license information to every GitHub Release.
 
+## Upstream GUI baseline
+
+- Upstream repository: <https://github.com/SagerNet/sing-box-for-windows>
+- Baseline commit: [`bae63cbe335095fefdf79a4da96aa3389f5b09d4`](https://github.com/SagerNet/sing-box-for-windows/commit/bae63cbe335095fefdf79a4da96aa3389f5b09d4) (`2026-12-31`, `Bump version 1.15.0-beta.8`)
+- Upstream app version at that commit: `1.15.0-beta.8`
+- Baseline branch: `dev`
+
+The built GUI/Service version is taken from the lx core tag (for example `1.15.0-lx.1-rc.18`), not from the upstream GUI version. The lx compatibility patches and build changes are layered on top of the baseline commit above. When rebasing onto a newer upstream commit, update this section and `GUI_UPSTREAM_BASE` in `.github/workflows/build.yml`.
+
 ## Automated builds
 
 GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build.yml)
@@ -19,7 +28,7 @@ GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build
 - Runner: `windows-latest` (Windows is required for the WinUI/WindowsAppSDK NativeAOT GUI and NSIS installer).
 - Core version: by default the workflow resolves the latest `v*-lx*` tag from `Leadaxe/sing-box-lx` and checks out that exact tag. A specific tag can be supplied with the `core_tag` workflow input; this input selects the core source, not the Release tag. Using a tag instead of a moving branch keeps the core source and displayed version reproducible.
 - Version number: read from the checked-out core with `go run ./cmd/internal/read_tag`; the same version is passed to libbox (`constant.Version`) and to the GUI/Service (`Directory.Build.props` and `-p:Version`).
-- Release: manual runs publish a GitHub Release by default (`publish_release` is checked). The Release tag is `v<core version>` (for example `v1.15.0-lx.1-rc.18`), the title includes the core version, and the notes list the exact lx core tag, core version, core/GUI source links and license. Uncheck `publish_release` to only upload workflow artifacts.
+- Release: manual runs publish a GitHub Release by default (`publish_release` is checked). The Release tag is `v<core version>` (for example `v1.15.0-lx.1-rc.18`), the title includes the core version, and the notes list the exact lx core tag, core version, upstream GUI baseline, GUI commit, core/GUI source links and license. Uncheck `publish_release` to only upload workflow artifacts.
 - Runner cleanup: GitHub-hosted runners are temporary; source checkouts and build files are discarded when the job finishes. Only uploaded artifacts and GitHub Release assets are kept.
 
 ### Triggering a build
@@ -34,7 +43,17 @@ Release assets:
 - `sing-box-lx-<version>-x64-setup.exe` — NSIS installer (installs the Windows service, shortcuts and uninstaller; requires administrator rights).
 - `sing-box-lx-<version>-x64-portable.zip` — portable `SFW-win-x64` folder (self-contained; service installation still requires administrator rights).
 
-Each Release body includes the lx core tag and version, the exact core source link (`https://github.com/Leadaxe/sing-box-lx/tree/<core-tag>`), the GUI source link, asset descriptions and the GPLv3 notice.
+Each Release body includes the lx core tag and version, the exact core source link (`https://github.com/Leadaxe/sing-box-lx/tree/<core-tag>`), the upstream GUI baseline, the GUI commit and source link, asset descriptions and the GPLv3 notice.
+
+### Re-running a build
+
+Re-running `Build Windows` for a core version that has already been built is safe and idempotent:
+
+- If the Release tag already exists, the workflow updates that Release: `gh release upload --clobber` replaces the two assets, and `gh release edit` refreshes the title and notes. It does not create a duplicate Release and does not fail because the Release already exists.
+- If the Release tag does not exist yet, the workflow creates it.
+- If `Leadaxe/sing-box-lx` has a newer `v*-lx*` tag, the new core version gets a new Release tag and assets; older Releases remain unchanged.
+- If `publish_release` is unchecked, the run only updates/creates the Actions artifact and does not touch any Release.
+- Every workflow run still creates its own Actions artifact entry (14-day retention), even when the Release is updated in place.
 
 ## Local build
 
