@@ -40,8 +40,8 @@ GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build
 
 Release assets:
 
-- `sing-box-lx-<version>-x64-setup.exe` — NSIS installer (installs the Windows service, shortcuts and uninstaller; requires administrator rights).
-- `sing-box-lx-<version>-x64-portable.zip` — portable `SFW-win-x64` folder (self-contained; service installation still requires administrator rights).
+- `SFW-<version>-x64-setup.exe` — NSIS installer (installs the Windows service, shortcuts and uninstaller; requires administrator rights).
+- `SFW-<version>-x64-portable.zip` — portable `SFW-win-x64` folder (self-contained; service installation still requires administrator rights).
 
 Each Release body includes the lx core tag and version, the exact core source link (`https://github.com/Leadaxe/sing-box-lx/tree/<core-tag>`), the upstream GUI baseline, the GUI commit and source link, asset descriptions and the GPLv3 notice.
 
@@ -95,5 +95,6 @@ For the installer, build `Installer/Support/InstallerSupport.csproj` and run `ma
 
 - `SFW-win-x64` is self-contained: the target PC does not need Go, Zig, .NET SDK, Visual Studio or VC++ redistributables.
 - Installing/starting the Windows service requires administrator rights.
+- The Windows service internal name is `sing-box-windows`, its Services display name is `sing-box for Windows`, and its process is `SFW.Service.exe` (file description `sing-box Service`). Stop it from Services or with `Stop-Service sing-box-windows` in an elevated PowerShell; ending it from Task Manager may be restarted by service recovery.
 - User profiles/preferences live in `%APPDATA%\sing-box`; service data lives in `C:\ProgramData\sing-box-windows`.
 - This build uses the same Windows service name (`sing-box-windows`), pipe name, data directories and single-instance identity as the official sing-box Windows GUI, so it cannot be installed or run side by side with the official installer. Choose one; back up `%APPDATA%\sing-box` and `C:\ProgramData\sing-box-windows` before switching.
