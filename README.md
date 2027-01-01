@@ -30,7 +30,7 @@ GitHub Actions workflow: [`.github/workflows/build.yml`](.github/workflows/build
 - Version number: read from the checked-out core with `go run ./cmd/internal/read_tag`; the same version is passed to libbox (`constant.Version`) and to the GUI/Service (`Directory.Build.props` and `-p:Version`).
 - Release: manual runs publish a GitHub Release by default (`publish_release` is checked). The Release tag is `v<core version>` (for example `v1.15.0-lx.1-rc.18`), the title includes the core version, and the notes list the exact lx core tag, core version, upstream GUI baseline, GUI commit, core/GUI source links and license. Uncheck `publish_release` to only upload workflow artifacts.
 - Runner cleanup: GitHub-hosted runners are temporary; source checkouts and build files are discarded when the job finishes. Only uploaded artifacts and GitHub Release assets are kept.
-- In-app updates: the GUI checks `juerson/sing-box-lx-for-sfw` Releases and downloads the matching `SFW-<version>-x64-setup.exe` asset. Keep the repository name stable, or update the API URL in `SFW/Updates/UpdateInfo.cs` and the Settings links if the repository is renamed (GitHub redirects old repository URLs, but a new release should still carry the new URL).
+- In-app updates: the GUI checks `juerson/sing-box-lx-for-sfw` Releases and downloads the matching `SFW-<version>-x64-setup.exe` asset. Update version comparison handles the lx `-lx.<line>-rc.<number>` format, so older builds detect newer `rc` releases. Keep the repository name stable, or update the API URL in `SFW/Updates/UpdateInfo.cs` and the Settings links if the repository is renamed (GitHub redirects old repository URLs, but a new release should still carry the new URL).
 
 ### Triggering a build
 

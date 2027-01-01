@@ -25,8 +25,107 @@ internal sealed record UpdateInfo(string VersionName, string ReleaseURL, string 
     internal bool AppliesTo(bool beta, bool force = false)
     {
         if (IsPrerelease && !beta) return false;
-        return force || Libbox.CompareSemver(VersionName, CurrentVersion) ||
-            (!beta && Prerelease && Libbox.CompareSemver(CurrentVersion, VersionName));
+        return force || CompareVersions(VersionName, CurrentVersion) > 0 ||
+            (!beta && Prerelease && CompareVersions(CurrentVersion, VersionName) > 0);
+    }
+
+    private static int CompareVersions(string left, string right)
+    {
+        var l = left.Trim().TrimStart('v', 'V');
+        var r = right.Trim().TrimStart('v', 'V');
+        var lBuild = l.IndexOf('+');
+        if (lBuild >= 0) l = l[..lBuild];
+        var rBuild = r.IndexOf('+');
+        if (rBuild >= 0) r = r[..rBuild];
+
+        var lDash = l.IndexOf('-');
+        var rDash = r.IndexOf('-');
+        var lMain = lDash >= 0 ? l[..lDash] : l;
+        var rMain = rDash >= 0 ? r[..rDash] : r;
+        var main = CompareNumericParts(lMain, rMain);
+        if (main != 0) return main;
+
+        var lPre = lDash >= 0 ? l[(lDash + 1)..] : "";
+        var rPre = rDash >= 0 ? r[(rDash + 1)..] : "";
+        if (lPre.Length == 0 && rPre.Length == 0) return 0;
+        if (lPre.Length == 0) return 1;
+        if (rPre.Length == 0) return -1;
+
+        if (TryParseLxPrerelease(lPre, out var lLine, out var lRc) &&
+            TryParseLxPrerelease(rPre, out var rLine, out var rRc))
+        {
+            var lineCompare = lLine.CompareTo(rLine);
+            if (lineCompare != 0) return lineCompare;
+            if (lRc is null && rRc is null) return 0;
+            if (lRc is null) return 1;
+            if (rRc is null) return -1;
+            return lRc.Value.CompareTo(rRc.Value);
+        }
+
+        return ComparePrerelease(lPre, rPre);
+    }
+
+    private static int CompareNumericParts(string left, string right)
+    {
+        var l = left.Split('.');
+        var r = right.Split('.');
+        var count = Math.Max(l.Length, r.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var lv = i < l.Length && int.TryParse(l[i], out var a) ? a : 0;
+            var rv = i < r.Length && int.TryParse(r[i], out var b) ? b : 0;
+            var cmp = lv.CompareTo(rv);
+            if (cmp != 0) return cmp;
+        }
+        return 0;
+    }
+
+    private static bool TryParseLxPrerelease(string value, out int line, out int? rc)
+    {
+        line = 0;
+        rc = null;
+        if (!value.StartsWith("lx.", StringComparison.OrdinalIgnoreCase)) return false;
+        var rest = value[3..];
+        var rcIndex = rest.IndexOf("-rc.", StringComparison.OrdinalIgnoreCase);
+        var lineText = rcIndex >= 0 ? rest[..rcIndex] : rest;
+        if (!int.TryParse(lineText, out line)) return false;
+        if (rcIndex < 0) return true;
+        if (!int.TryParse(rest[(rcIndex + 4)..], out var rcValue)) return false;
+        rc = rcValue;
+        return true;
+    }
+
+    private static int ComparePrerelease(string left, string right)
+    {
+        var l = left.Split('.');
+        var r = right.Split('.');
+        var count = Math.Max(l.Length, r.Length);
+        for (var i = 0; i < count; i++)
+        {
+            if (i >= l.Length) return -1;
+            if (i >= r.Length) return 1;
+            var lNum = int.TryParse(l[i], out var ln);
+            var rNum = int.TryParse(r[i], out var rn);
+            if (lNum && rNum)
+            {
+                var cmp = ln.CompareTo(rn);
+                if (cmp != 0) return cmp;
+            }
+            else if (lNum)
+            {
+                return -1;
+            }
+            else if (rNum)
+            {
+                return 1;
+            }
+            else
+            {
+                var cmp = string.CompareOrdinal(l[i], r[i]);
+                if (cmp != 0) return cmp;
+            }
+        }
+        return 0;
     }
 
     private static HttpRequestMessage Request(string url)
@@ -51,7 +150,7 @@ internal sealed record UpdateInfo(string VersionName, string ReleaseURL, string 
             if (release.GetProperty("draft").GetBoolean()) return;
             var tag = release.GetProperty("tag_name").GetString()!;
             var version = tag.StartsWith('v') ? tag[1..] : tag;
-            if (best != null && !Libbox.CompareSemver(version, best.VersionName)) return;
+            if (best != null && CompareVersions(version, best.VersionName) <= 0) return;
             var name = $"SFW-{version}-{Architecture}-setup.exe";
             foreach (var asset in release.GetProperty("assets").EnumerateArray())
             {
