@@ -231,8 +231,8 @@ public sealed partial class SettingsPage : UserControl
     private void OpenDocumentation(object sender, RoutedEventArgs e) => OpenUri($"https://sing-box.sagernet.org/{L.Language}/docs/");
     private void OpenChangelog(object sender, RoutedEventArgs e) => OpenUri($"https://sing-box.sagernet.org/{L.Language}/docs/changelog/");
     private void OpenConfiguration(object sender, RoutedEventArgs e) => OpenUri($"https://sing-box.sagernet.org/{L.Language}/docs/configuration/");
-    private void OpenSourceCode(object sender, RoutedEventArgs e) => OpenUri("https://github.com/SagerNet/sing-box");
-    private void OpenReleases(object sender, RoutedEventArgs e) => OpenUri("https://github.com/SagerNet/sing-box/releases");
+    private void OpenSourceCode(object sender, RoutedEventArgs e) => OpenUri("https://github.com/juerson/sing-box-lx-for-sfw");
+    private void OpenReleases(object sender, RoutedEventArgs e) => OpenUri("https://github.com/juerson/sing-box-lx-for-sfw/releases");
 
     private static void OpenUri(string url) => _ = Launcher.LaunchUriAsync(new Uri(url));
 

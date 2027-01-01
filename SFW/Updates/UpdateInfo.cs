@@ -16,7 +16,7 @@ internal partial class UpdateJson : JsonSerializerContext { }
 internal sealed record UpdateInfo(string VersionName, string ReleaseURL, string DownloadURL,
     string ReleaseNotes, bool IsPrerelease, long FileSize, string? Digest = null)
 {
-    private const string Api = "https://api.github.com/repos/SagerNet/sing-box/releases";
+    private const string Api = "https://api.github.com/repos/juerson/sing-box-lx-for-sfw/releases";
     private static readonly string Architecture = RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     internal static readonly string CurrentVersion = BuildInfo.Version;
@@ -52,7 +52,7 @@ internal sealed record UpdateInfo(string VersionName, string ReleaseURL, string 
             var tag = release.GetProperty("tag_name").GetString()!;
             var version = tag.StartsWith('v') ? tag[1..] : tag;
             if (best != null && !Libbox.CompareSemver(version, best.VersionName)) return;
-            var name = $"SFW-{version}-{Architecture}.exe";
+            var name = $"SFW-{version}-{Architecture}-setup.exe";
             foreach (var asset in release.GetProperty("assets").EnumerateArray())
             {
                 if (asset.GetProperty("name").GetString() != name) continue;
