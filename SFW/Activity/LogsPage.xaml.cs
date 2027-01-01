@@ -1,0 +1,362 @@
+using System.Text;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using SFW.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Pickers;
+using Windows.System;
+using Windows.UI.Core;
+using WinRT.Interop;
+
+namespace SFW.Activity;
+
+public sealed partial class LogsPage : UserControl
+{
+    private const int VisibleLimit = 1000;
+    private const int TrimThreshold = 1250;
+
+    private readonly RuntimeController _runtime;
+    private readonly Window _window;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly ToggleButton _searchToggle;
+    private readonly Button _pauseButton;
+    private readonly FontIcon _pauseGlyph = AppIcons.Create(AppIcons.Pause);
+    private readonly List<LogLine> _filtered = [];
+    private long _read;
+    private List<LogLine>? _snapshot;
+    private int _levelIndex;
+    private int _threshold;
+    private string _query = "";
+    private bool _dark;
+    private int _rendered;
+    private int _highlightOffset;
+    private TextHighlighter? _highlighter;
+
+    private bool Paused => _snapshot != null;
+    internal FrameworkElement Actions { get; }
+
+    internal LogsPage(Window window, RuntimeController runtime)
+    {
+        _window = window;
+        _runtime = runtime;
+        InitializeComponent();
+
+        _searchToggle = new ToggleButton
+        {
+            Height = 32,
+            Width = 32,
+            Padding = new Thickness(0),
+            Content = AppIcons.Create(AppIcons.Search),
+        };
+        ToolTipService.SetToolTip(_searchToggle, L.Get("Search"));
+        AutomationProperties.SetName(_searchToggle, L.Get("Search"));
+        _searchToggle.Checked += (_, _) =>
+        {
+            Search.Visibility = Visibility.Visible;
+            Search.Focus(FocusState.Programmatic);
+        };
+        _searchToggle.Unchecked += (_, _) =>
+        {
+            Search.Visibility = Visibility.Collapsed;
+            Search.Text = "";
+            Refresh(forceScroll: true);
+        };
+
+        _pauseButton = new Button
+        {
+            Height = 32,
+            Width = 32,
+            Padding = new Thickness(0),
+            Content = _pauseGlyph,
+        };
+        _pauseButton.Click += PauseClick;
+        UpdatePauseButton();
+
+        var more = new Button
+        {
+            Height = 32,
+            Width = 32,
+            Padding = new Thickness(0),
+            Content = AppIcons.Create(AppIcons.MoreHorizontal),
+        };
+        more.Click += (_, _) => OptionsMenu.ShowAt(more);
+        ToolTipService.SetToolTip(more, L.Get("MoreOptions"));
+        AutomationProperties.SetName(more, L.Get("MoreOptions"));
+
+        Actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _searchToggle, _pauseButton, more },
+        };
+
+        SyncLevelChecks();
+        UpdateEmptyState();
+        _timer.Tick += (_, _) => Refresh(forceScroll: false);
+        runtime.LogsUpdated += () =>
+        {
+            if (!IsLoaded || Paused) return;
+            if (runtime.Logs.Count == 0) Refresh(forceScroll: false);
+            else if (!_timer.IsEnabled) _timer.Start();
+        };
+        runtime.Changed += () =>
+        {
+            if (IsLoaded && _rendered == 0) UpdateEmptyState();
+        };
+        runtime.ClientChanged += _ => SetPaused(false);
+        Loaded += (_, _) => Refresh(forceScroll: true);
+        Unloaded += (_, _) => _timer.Stop();
+        ActualThemeChanged += (_, _) => Refresh(forceScroll: false);
+    }
+
+    private void SyncLevelChecks()
+    {
+        LevelDefault.IsChecked = _levelIndex == 0;
+        LevelError.IsChecked = _levelIndex == 1;
+        LevelWarning.IsChecked = _levelIndex == 2;
+        LevelInfo.IsChecked = _levelIndex == 3;
+        LevelDebug.IsChecked = _levelIndex == 4;
+        LevelTrace.IsChecked = _levelIndex == 5;
+    }
+
+    private void OptionsMenuOpening(object? sender, object e)
+    {
+        SyncLevelChecks();
+        Refresh(forceScroll: false);
+        ClearItem.IsEnabled = _runtime.Phase == ServicePhase.Connected && (_runtime.Running || _runtime.Logs.Count > 0);
+    }
+
+    private void LevelMenuClick(object sender, RoutedEventArgs e)
+    {
+        var next = ReferenceEquals(sender, LevelError) ? 1
+            : ReferenceEquals(sender, LevelWarning) ? 2
+            : ReferenceEquals(sender, LevelInfo) ? 3
+            : ReferenceEquals(sender, LevelDebug) ? 4
+            : ReferenceEquals(sender, LevelTrace) ? 5
+            : 0;
+        if (next == _levelIndex) return;
+        _levelIndex = next;
+        Refresh(forceScroll: true);
+    }
+
+    private void PauseClick(object sender, RoutedEventArgs e) => SetPaused(!Paused);
+
+    private void SetPaused(bool pause)
+    {
+        if (pause == Paused) return;
+        if (pause) Refresh(forceScroll: false);
+        _snapshot = pause ? [.. _runtime.Logs] : null;
+        UpdatePauseButton();
+        if (!pause) Refresh(forceScroll: true);
+    }
+
+    private void UpdatePauseButton()
+    {
+        var label = Paused ? L.Get("Resume") : L.Get("Pause");
+        _pauseGlyph.Glyph = Paused ? AppIcons.Play : AppIcons.Pause;
+        _pauseButton.Style = (Style)Application.Current.Resources[Paused ? "AccentButtonStyle" : "DefaultButtonStyle"];
+        ToolTipService.SetToolTip(_pauseButton, label);
+        AutomationProperties.SetName(_pauseButton, label);
+    }
+
+    private void CopyClick(object sender, RoutedEventArgs e) => Export("copy");
+    private void SaveClick(object sender, RoutedEventArgs e) => Export("save");
+    private void ShareClick(object sender, RoutedEventArgs e) => Export("share");
+
+    private async void Export(string action)
+    {
+        try
+        {
+            var text = string.Join(Environment.NewLine, _filtered.Select(line => line.Plain));
+            var name = $"logs-{DateTime.Now:yyyy-MM-dd-HH.mm.ss}.txt";
+            if (action == "copy")
+            {
+                var data = new DataPackage();
+                data.SetText(text);
+                Clipboard.SetContent(data);
+                Clipboard.Flush();
+            }
+            else if (action == "share")
+            {
+                await FileShareDialog.ShowAsync(_window, name, Encoding.UTF8.GetBytes(text));
+            }
+            else
+            {
+                var picker = new FileSavePicker { SuggestedFileName = name };
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
+                picker.FileTypeChoices.Add(L.Get("Text"), new List<string> { ".txt", ".log" });
+                if (await picker.PickSaveFileAsync() is { } file) await File.WriteAllTextAsync(file.Path, text);
+            }
+        }
+        catch (Exception error)
+        {
+            await ErrorDialog.ShowAsync(_window.Content.XamlRoot, L.Get("ExportFailed"), error);
+        }
+    }
+
+    private async void ClearClick(object sender, RoutedEventArgs e)
+    {
+        if (!await _runtime.ClearLogsAsync()) return;
+        if (Paused) SetPaused(false);
+        else Refresh(forceScroll: true);
+    }
+
+    private void Filter(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _timer.Stop();
+        if (Search.Text.Length == 0) Refresh(forceScroll: true);
+        else _timer.Start();
+    }
+
+    private void SearchKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        _searchToggle.IsChecked = false;
+        e.Handled = true;
+    }
+
+    private void PageKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.F
+            && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+        {
+            _searchToggle.IsChecked = true;
+            Search.Focus(FocusState.Programmatic);
+            Search.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    private bool Matches(LogLine line) => line.Entry.Level <= _threshold
+        && (_query.Length == 0 || line.Plain.Contains(_query, StringComparison.OrdinalIgnoreCase));
+
+    private bool FilterLogs(string query, int threshold, out int expired)
+    {
+        var logs = _snapshot ?? _runtime.Logs;
+        expired = 0;
+        if (_query != query || _threshold != threshold)
+        {
+            _query = query;
+            _threshold = threshold;
+            if (!Paused) _read = _runtime.LogsWritten;
+            _filtered.Clear();
+            foreach (var line in logs)
+            {
+                if (Matches(line)) _filtered.Add(line);
+            }
+            return true;
+        }
+        if (Paused) return false;
+        var first = _runtime.LogsWritten - logs.Count;
+        while (expired < _filtered.Count && _filtered[expired].Sequence < first) expired++;
+        _filtered.RemoveRange(0, expired);
+        for (var i = (int)Math.Max(0, _read - first); i < logs.Count; i++)
+        {
+            if (Matches(logs[i])) _filtered.Add(logs[i]);
+        }
+        _read = _runtime.LogsWritten;
+        return false;
+    }
+
+    private void Refresh(bool forceScroll)
+    {
+        _timer.Stop();
+        if (!IsLoaded) return;
+
+        var query = Search.Text.Trim();
+        var threshold = _levelIndex <= 0 ? _runtime.DefaultLevel : _levelIndex + 1;
+        var dark = ActualTheme == ElementTheme.Dark;
+        var previous = _filtered.Count;
+        var rebuilt = FilterLogs(query, threshold, out var expired);
+        var count = _filtered.Count;
+        int drop, appended;
+        if (rebuilt || _dark != dark)
+        {
+            drop = _rendered;
+            appended = Math.Min(count, VisibleLimit);
+        }
+        else
+        {
+            var kept = Math.Min(_rendered, previous - expired);
+            appended = count - previous + expired;
+            if (kept + appended > TrimThreshold)
+            {
+                appended = Math.Min(appended, VisibleLimit);
+                kept = Math.Min(kept, VisibleLimit - appended);
+            }
+            drop = _rendered - kept;
+        }
+        _dark = dark;
+        if (drop == 0 && appended == 0)
+        {
+            if (_rendered == 0) UpdateEmptyState();
+            return;
+        }
+
+        var wasEmpty = _rendered == 0;
+        var scroll = !Paused && (forceScroll || rebuilt || wasEmpty
+            || Scroller.VerticalOffset >= Scroller.ScrollableHeight - 44);
+        var inlines = LogText.Inlines;
+        if (drop == _rendered) inlines.Clear();
+        else
+        {
+            for (var i = 0; i < drop * 2; i++) inlines.RemoveAt(0);
+        }
+        _rendered -= drop;
+        for (var i = count - appended; i < count; i++)
+        {
+            if (_rendered++ > 0) inlines.Add(new Run { Text = "\n" });
+            inlines.Add(LogFormatting.CreateLine(_filtered[i], dark));
+        }
+
+        if (_highlighter != null) LogText.TextHighlighters.Clear();
+        if (drop > 0 || rebuilt)
+        {
+            _highlighter = null;
+            _highlightOffset = 0;
+        }
+        if (query.Length > 0 && _rendered > 0)
+        {
+            var first = _highlighter == null ? count - _rendered : count - appended;
+            _highlighter ??= LogFormatting.CreateHighlighter();
+            _highlightOffset = LogFormatting.AddHighlights(_highlighter, _filtered, first, query, _highlightOffset);
+            LogText.TextHighlighters.Add(_highlighter);
+        }
+
+        if (wasEmpty || _rendered == 0) UpdateEmptyState();
+        Scroller.LayoutUpdated -= ScrollToEnd;
+        if (scroll && _rendered > 0) Scroller.LayoutUpdated += ScrollToEnd;
+    }
+
+    private void ScrollToEnd(object? sender, object args)
+    {
+        Scroller.LayoutUpdated -= ScrollToEnd;
+        if (!Paused && IsLoaded) Scroller.ChangeView(null, Scroller.ScrollableHeight, null, true);
+    }
+
+    private void UpdateEmptyState()
+    {
+        var empty = (_snapshot ?? _runtime.Logs).Count == 0;
+        _pauseButton.IsEnabled = !empty;
+        CopyItem.IsEnabled = SaveItem.IsEnabled = ShareItem.IsEnabled = _filtered.Count > 0;
+        var connecting = empty && _runtime.Phase == ServicePhase.Connecting;
+        EmptySpinner.IsActive = connecting;
+        EmptySpinner.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Text = _rendered > 0 ? "" : _runtime.Phase switch
+        {
+            ServicePhase.NotInstalled => L.Get("ServiceNotInstalled"),
+            ServicePhase.NotRunning => L.Get("ServiceNotRunningStatus"),
+            ServicePhase.OwnedByOtherUser => L.Get("ServiceInUseByAnotherUser"),
+            ServicePhase.Unavailable => L.Get("ServiceUnavailable"),
+            ServicePhase.Connected when empty => L.Get("EmptyLogs"),
+            _ => "",
+        };
+        EmptyText.Visibility = EmptyText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+}

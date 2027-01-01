@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>SFW.Service</RootNamespace>
+    <AssemblyName>SFW.Service</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <PublishAot>true</PublishAot>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Product>sing-box for Windows</Product>
+    <Description>sing-box Service</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SFW\BuildInfo.cs" Link="BuildInfo.cs" />
+    <Compile Include="..\SFW\CrashLog.cs" Link="CrashLog.cs" />
+    <Compile Include="..\SFW\Services\WindowsService.cs" Link="WindowsService.cs" />
+  </ItemGroup>
+</Project>
