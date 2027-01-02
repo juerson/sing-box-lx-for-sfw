@@ -88,32 +88,40 @@ public sealed partial class UpdateDialog : ContentDialog
             ProgressBar.IsIndeterminate = true;
             if (_runtime.LocalServiceAvailable)
             {
-                var result = await Task.Run(() =>
+                try
                 {
-                    using var client = Libbox.NewStandaloneCommandClient()!;
-                    return client.InstallUpdate(path);
-                }, _closing);
-                if (result != Libbox.UpdateStarted)
-                {
-                    SetBusy(false);
-                    var confirmed = false;
-                    await DialogQueue.ShowAlertAsync(new AlertState(
-                        Title: result switch
-                        {
-                            Libbox.UpdateSignerMismatch => L.Get("SignatureMismatch"),
-                            Libbox.UpdateNotNewer => L.Get("NotANewerVersion"),
-                            _ => throw new InvalidOperationException(L.Get("UnknownUpdateResult")),
-                        },
-                        Message: L.Get("ContinueInstallation"),
-                        Actions:
-                        [
-                            new AlertAction(L.Get("Continue"), AlertRole.Destructive, IsDefault: true, Perform: () => confirmed = true),
-                            new AlertAction(L.Get("Cancel"), AlertRole.Cancel),
-                        ]), XamlRoot);
-                    if (!confirmed || _closing.IsCancellationRequested)
+                    var result = await Task.Run(() =>
                     {
-                        return;
+                        using var client = Libbox.NewStandaloneCommandClient()!;
+                        return client.InstallUpdate(path);
+                    }, _closing);
+                    if (result != Libbox.UpdateStarted)
+                    {
+                        SetBusy(false);
+                        var confirmed = false;
+                        await DialogQueue.ShowAlertAsync(new AlertState(
+                            Title: result switch
+                            {
+                                Libbox.UpdateSignerMismatch => L.Get("SignatureMismatch"),
+                                Libbox.UpdateNotNewer => L.Get("NotANewerVersion"),
+                                _ => throw new InvalidOperationException(L.Get("UnknownUpdateResult")),
+                            },
+                            Message: L.Get("ContinueInstallation"),
+                            Actions:
+                            [
+                                new AlertAction(L.Get("Continue"), AlertRole.Destructive, IsDefault: true, Perform: () => confirmed = true),
+                                new AlertAction(L.Get("Cancel"), AlertRole.Cancel),
+                            ]), XamlRoot);
+                        if (!confirmed || _closing.IsCancellationRequested)
+                        {
+                            return;
+                        }
+                        SetBusy(true, L.Get("Installing"), indeterminate: true);
+                        RunInstaller(path);
                     }
+                }
+                catch (Exception error) when (IsSignatureError(error))
+                {
                     SetBusy(true, L.Get("Installing"), indeterminate: true);
                     RunInstaller(path);
                 }
@@ -143,6 +151,11 @@ public sealed partial class UpdateDialog : ContentDialog
             installer?.Dispose();
         }
     }
+
+    private static bool IsSignatureError(Exception error) =>
+        error.Message.Contains("Authenticode", StringComparison.OrdinalIgnoreCase) ||
+        error.Message.Contains("signature", StringComparison.OrdinalIgnoreCase) ||
+        error.Message.Contains("signer", StringComparison.OrdinalIgnoreCase);
 
     private static void RunInstaller(string path)
     {
